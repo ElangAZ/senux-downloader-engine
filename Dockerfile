@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------
-# SENUX Downloader Engine — Railway / Render / Fly / Docker image
+# SENUX Downloader Engine ??? Railway / Render / Fly / Docker image
 # ---------------------------------------------------------------------------
 # Node 20 + FFmpeg + latest yt-dlp standalone binary. Zero npm dependencies.
 # ---------------------------------------------------------------------------
@@ -22,7 +22,7 @@ ENV NODE_ENV=production \
     PORT=7860 \
     HOST=0.0.0.0 \
     YTDLP_PATH=/usr/local/bin/yt-dlp \
-    FFMPEG_PATH=ffmpeg \
+    FFMPEG_PATH=/usr/bin/ffmpeg \
     DOWNLOAD_QUOTA_PER_DAY=100 \
     YTDLP_JS_RUNTIMES=node \
     ALLOWED_ORIGINS=https://senux-player.vercel.app

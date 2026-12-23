@@ -225,6 +225,7 @@ const COVER_HOSTS = [
   'i.scdn.co',
   'mosaic.scdn.co',
   'image-cdn-ak.spotifycdn.com',
+  'spotifycdn.com',
   'i1.sndcdn.com',
   'i2.sndcdn.com',
   'i3.sndcdn.com',
@@ -453,16 +454,26 @@ async function fetchCover(url) {
   } catch {
     return null;
   }
-  if (u.protocol !== 'https:' || !isAllowedHost(u.hostname, COVER_HOSTS)) return null;
+  if (u.protocol !== 'https:' || !isAllowedHost(u.hostname, COVER_HOSTS)) {
+    console.error('[downloader-engine] cover host rejected:', u.hostname);
+    return null;
+  }
   try {
     const r = await fetch(u.toString(), { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(10_000) });
-    if (!r.ok) return null;
+    if (!r.ok) {
+      console.error('[downloader-engine] cover fetch HTTP', r.status, u.hostname);
+      return null;
+    }
     const ct = r.headers.get('content-type') || 'image/jpeg';
-    if (!/^image\//i.test(ct)) return null;
+    if (!/^image\//i.test(ct)) {
+      console.error('[downloader-engine] cover not image:', ct, u.hostname);
+      return null;
+    }
     const buf = Buffer.from(await r.arrayBuffer());
     if (buf.length > 12 * 1024 * 1024) return null;
     return { buf, contentType: ct };
-  } catch {
+  } catch (e) {
+    console.error('[downloader-engine] cover fetch failed:', u.hostname, e && e.message);
     return null;
   }
 }

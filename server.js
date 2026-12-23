@@ -307,6 +307,11 @@ async function getSpotifyMeta(url) {
   } catch {}
   try {
     const html = await fetchText(url);
+    if (!thumbnail) {
+      const ogImg = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)
+        || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
+      if (ogImg && ogImg[1]) thumbnail = ogImg[1].replace(/&amp;/g, '&');
+    }
     const m = html.match(/<title>([^<]+)<\/title>/i);
     if (m && m[1]) {
       const raw = m[1].replace(/\s*\|\s*Spotify\s*$/i, '').trim();

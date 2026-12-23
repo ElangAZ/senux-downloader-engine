@@ -3,7 +3,7 @@
 # ---------------------------------------------------------------------------
 # Node 20 + FFmpeg + latest yt-dlp standalone binary. Zero npm dependencies.
 # ---------------------------------------------------------------------------
-FROM node:20-bookworm-slim
+FROM node:24-bookworm-slim
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg ca-certificates curl \

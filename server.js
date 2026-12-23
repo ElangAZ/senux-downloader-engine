@@ -1,9 +1,9 @@
-/**
- * SENUX Downloader Engine — Remote (free tier friendly)
+﻿/**
+ * SENUX Downloader Engine â€” Remote (free tier friendly)
  * ---------------------------------------------------------------------------
  * Standalone HTTP service that runs yt-dlp + ffmpeg for the SENUX downloader
  * pages. Designed for hosts with long-lived processes (Railway, Render,
- * Fly.io, a VPS, Docker) — NOT Vercel serverless.
+ * Fly.io, a VPS, Docker) â€” NOT Vercel serverless.
  *
  * Endpoints
  *   GET /api/health                              -> { ok, engine, ffmpeg, ytdlp, quota }
@@ -209,7 +209,7 @@ function ytDlpArgs(args) {
 }
 
 // ---------------------------------------------------------------------------
-// URL validation (SSRF guard — self-contained)
+// URL validation (SSRF guard â€” self-contained)
 // ---------------------------------------------------------------------------
 const PLATFORM_HOSTS = {
   youtube: ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be', 'music.youtube.com'],
@@ -372,7 +372,7 @@ function runYtDlpJson(url, timeoutMs = 45_000) {
  * Download to a temp file (yt-dlp post-processing needs a real output file),
  * then stream it as an attachment.
  */
-async function sendAudioViaYtDlp(res, target, { ext, bitrate, title }) {
+async function sendAudioViaYtDlp(req, res, target, { ext, bitrate, title }) {
   const args = ['--no-playlist', '-x', '--audio-format', ext];
   if (ext === 'mp3') args.push('--audio-quality', `${bitrate}K`);
   args.push(target);
@@ -382,7 +382,7 @@ async function sendAudioViaYtDlp(res, target, { ext, bitrate, title }) {
   } catch {
     return false;
   }
-  await streamFileAndCleanup(res, fileInfo.file, fileInfo.dir, {
+  await streamFileAndCleanup(req, res, fileInfo.file, fileInfo.dir, {
     contentType: MIME[ext] || 'application/octet-stream',
     filename: `${title}.${ext}`,
   });
@@ -394,8 +394,11 @@ async function downloadToFile(args, ext) {
   const outTpl = path.join(dir, `media.%(ext)s`);
   const fullArgs = ytDlpArgs([...args, '-o', outTpl]);
   await new Promise((resolve, reject) => {
-    execFile(YTDLP_BIN, fullArgs, { maxBuffer: 20 * 1024 * 1024, timeout: 5 * 60_000 }, (err) => {
-      if (err) return reject(err);
+    execFile(YTDLP_BIN, fullArgs, { maxBuffer: 20 * 1024 * 1024, timeout: 5 * 60_000 }, (err, _stdout, stderr) => {
+      if (err) {
+        console.error('[downloader-engine] yt-dlp failed:', String(stderr || err.message || '').slice(-1200));
+        return reject(err);
+      }
       resolve();
     });
   });
@@ -408,7 +411,7 @@ async function downloadToFile(args, ext) {
   return { dir, file: path.join(dir, file), ext: path.extname(file).slice(1) || ext };
 }
 
-function streamFileAndCleanup(res, file, dir, { contentType, filename }) {
+function streamFileAndCleanup(req, res, file, dir, { contentType, filename }) {
   return new Promise((resolve) => {
     const stat = fs.statSync(file);
     res.writeHead(200, {
@@ -417,6 +420,7 @@ function streamFileAndCleanup(res, file, dir, { contentType, filename }) {
       'Content-Disposition': contentDisposition(filename),
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
+      ...corsHeaders(req),
     });
     const stream = fs.createReadStream(file);
     const cleanup = () => fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
@@ -486,7 +490,7 @@ async function handleYouTube(req, res, q) {
 
   if (q.mode === 'audio') {
     const ext = q.format === 'wav' ? 'wav' : 'mp3';
-    const ok = await sendAudioViaYtDlp(res, url, { ext, bitrate: q.bitrate, title });
+    const ok = await sendAudioViaYtDlp(req, res, url, { ext, bitrate: q.bitrate, title });
     if (!ok && !res.headersSent) return sendJson(req, res, 502, { success: false, error: 'Gagal mengunduh audio YouTube.' });
     return;
   }
@@ -503,7 +507,7 @@ async function handleYouTube(req, res, q) {
     return sendJson(req, res, 502, { success: false, error: 'Gagal mengunduh video YouTube.' });
   }
   const ext = fileInfo.ext === 'mp4' ? 'mp4' : 'mp4';
-  return streamFileAndCleanup(res, fileInfo.file, fileInfo.dir, {
+  return streamFileAndCleanup(req, res, fileInfo.file, fileInfo.dir, {
     contentType: MIME[ext],
     filename: `${title}.${ext}`,
   });
@@ -533,13 +537,14 @@ async function handleSpotify(req, res, q) {
       'Content-Disposition': contentDisposition(`${title}.jpg`),
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
+      ...corsHeaders(req),
     });
     return res.end(cover.buf);
   }
 
   const ext = q.format === 'wav' ? 'wav' : 'mp3';
   const search = `ytsearch1:${meta.artist ? `${meta.artist} - ${meta.title}` : meta.title} official audio`;
-  const ok = await sendAudioViaYtDlp(res, search, { ext, bitrate: q.bitrate, title });
+  const ok = await sendAudioViaYtDlp(req, res, search, { ext, bitrate: q.bitrate, title });
   if (!ok && !res.headersSent) return sendJson(req, res, 502, { success: false, error: 'Gagal mengunduh lagu Spotify.' });
 }
 
@@ -562,12 +567,13 @@ async function handleSoundCloud(req, res, q) {
       'Content-Disposition': contentDisposition(`${title}.jpg`),
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
+      ...corsHeaders(req),
     });
     return res.end(cover.buf);
   }
 
   const ext = q.format === 'wav' ? 'wav' : 'mp3';
-  const ok = await sendAudioViaYtDlp(res, q.url, { ext, bitrate: q.bitrate, title });
+  const ok = await sendAudioViaYtDlp(req, res, q.url, { ext, bitrate: q.bitrate, title });
   if (!ok && !res.headersSent) return sendJson(req, res, 502, { success: false, error: 'Gagal mengunduh track SoundCloud.' });
 }
 
@@ -595,13 +601,14 @@ async function handleAppleMusic(req, res, q) {
       'Content-Disposition': contentDisposition(`${title}.jpg`),
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
+      ...corsHeaders(req),
     });
     return res.end(cover.buf);
   }
 
   const ext = q.format === 'wav' ? 'wav' : 'mp3';
   const search = `ytsearch1:${meta.artist ? `${meta.artist} - ${meta.title}` : meta.title} official audio`;
-  const ok = await sendAudioViaYtDlp(res, search, { ext, bitrate: q.bitrate, title });
+  const ok = await sendAudioViaYtDlp(req, res, search, { ext, bitrate: q.bitrate, title });
   if (!ok && !res.headersSent) return sendJson(req, res, 502, { success: false, error: 'Gagal mengunduh lagu Apple Music.' });
 }
 
@@ -620,7 +627,7 @@ async function handleInstagram(req, res, q) {
 
   if (q.mode === 'audio') {
     const ext = q.format === 'wav' ? 'wav' : 'mp3';
-    const ok = await sendAudioViaYtDlp(res, q.url, { ext, bitrate: q.bitrate, title });
+    const ok = await sendAudioViaYtDlp(req, res, q.url, { ext, bitrate: q.bitrate, title });
     if (!ok && !res.headersSent) return sendJson(req, res, 502, { success: false, error: 'Gagal mengekstrak audio Instagram.' });
     return;
   }
@@ -633,7 +640,7 @@ async function handleInstagram(req, res, q) {
   }
   const ext = fileInfo.ext || 'mp4';
   const ct = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : (MIME[ext] || 'video/mp4');
-  return streamFileAndCleanup(res, fileInfo.file, fileInfo.dir, {
+  return streamFileAndCleanup(req, res, fileInfo.file, fileInfo.dir, {
     contentType: ct,
     filename: `${title}.${ext}`,
   });
@@ -767,7 +774,7 @@ if (require.main === module) {
   server.listen(PORT, HOST, () => {
     console.log(`[downloader-engine] SENUX Downloader Engine v${VERSION} listening on http://${HOST}:${PORT}`);
     console.log(`[downloader-engine] quota/day: ${QUOTA_PER_DAY || 'unlimited'} | max concurrent: ${MAX_CONCURRENT}`);
-    console.log(`[downloader-engine] CORS allow-list: ${ALLOWED_ORIGINS.length ? ALLOWED_ORIGINS.join(', ') : '(any origin — dev only)'}`);
+    console.log(`[downloader-engine] CORS allow-list: ${ALLOWED_ORIGINS.length ? ALLOWED_ORIGINS.join(', ') : '(any origin â€” dev only)'}`);
   });
   process.on('SIGTERM', () => server.close(() => process.exit(0)));
   process.on('SIGINT', () => process.exit(0));

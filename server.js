@@ -39,6 +39,7 @@ const YTDLP_BIN = process.env.YTDLP_PATH || 'yt-dlp';
 const FFMPEG_PATH = process.env.FFMPEG_PATH || 'ffmpeg';
 const YTDLP_JS_RUNTIMES = process.env.YTDLP_JS_RUNTIMES || '';
 const YTDLP_EXTRACTOR_ARGS = process.env.YTDLP_EXTRACTOR_ARGS || '';
+const YTDLP_PLUGIN_DIRS = process.env.YTDLP_PLUGIN_DIRS || '';
 const QUOTA_PER_DAY = Math.max(0, parseInt(process.env.DOWNLOAD_QUOTA_PER_DAY || '100', 10) || 0);
 const MAX_CONCURRENT = Math.max(1, parseInt(process.env.MAX_CONCURRENT_DOWNLOADS || '2', 10) || 2);
 const RATE_WINDOW_MS = 60_000;
@@ -207,6 +208,7 @@ function ytDlpArgs(args) {
   }
   if (FFMPEG_PATH) out.unshift('--ffmpeg-location', FFMPEG_PATH);
   if (YTDLP_EXTRACTOR_ARGS) out.unshift('--extractor-args', YTDLP_EXTRACTOR_ARGS);
+  if (YTDLP_PLUGIN_DIRS) out.unshift('--plugin-dirs', YTDLP_PLUGIN_DIRS);
   return out;
 }
 

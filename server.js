@@ -40,6 +40,7 @@ const FFMPEG_PATH = process.env.FFMPEG_PATH || 'ffmpeg';
 const YTDLP_JS_RUNTIMES = process.env.YTDLP_JS_RUNTIMES || '';
 const YTDLP_EXTRACTOR_ARGS = process.env.YTDLP_EXTRACTOR_ARGS || '';
 const YTDLP_PLUGIN_DIRS = process.env.YTDLP_PLUGIN_DIRS || '';
+const YTDLP_CONCURRENT_FRAGMENTS = process.env.YTDLP_CONCURRENT_FRAGMENTS || '4';
 const QUOTA_PER_DAY = Math.max(0, parseInt(process.env.DOWNLOAD_QUOTA_PER_DAY || '100', 10) || 0);
 const MAX_CONCURRENT = Math.max(1, parseInt(process.env.MAX_CONCURRENT_DOWNLOADS || '2', 10) || 2);
 const RATE_WINDOW_MS = 60_000;
@@ -209,6 +210,9 @@ function ytDlpArgs(args) {
   if (FFMPEG_PATH) out.unshift('--ffmpeg-location', FFMPEG_PATH);
   if (YTDLP_EXTRACTOR_ARGS) out.unshift('--extractor-args', YTDLP_EXTRACTOR_ARGS);
   if (YTDLP_PLUGIN_DIRS) out.unshift('--plugin-dirs', YTDLP_PLUGIN_DIRS);
+  if (/^\d+$/.test(YTDLP_CONCURRENT_FRAGMENTS) && YTDLP_CONCURRENT_FRAGMENTS !== '1') {
+    out.unshift('--concurrent-fragments', YTDLP_CONCURRENT_FRAGMENTS);
+  }
   return out;
 }
 
@@ -343,8 +347,21 @@ async function getAppleMeta(url) {
   return { title, artist, thumbnail: ogImg };
 }
 
-async function getSoundCloudMeta(url) {
+async function getYouTubeMeta(url) {
   try {
+    const r = await fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent(url), {
+      headers: { 'User-Agent': UA },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (r.ok) {
+      const d = await r.json();
+      if (d && d.title) return { title: d.title };
+    }
+  } catch {}
+  return { title: 'youtube-media' };
+}
+
+async function getSoundCloudMeta(url) {  try {
     const r = await fetch('https://soundcloud.com/oembed?format=json&url=' + encodeURIComponent(url), {
       headers: { 'User-Agent': UA },
       signal: AbortSignal.timeout(6000),
@@ -360,24 +377,6 @@ async function getSoundCloudMeta(url) {
 // ---------------------------------------------------------------------------
 // yt-dlp process helpers
 // ---------------------------------------------------------------------------
-function runYtDlpJson(url, timeoutMs = 45_000) {
-  return new Promise((resolve, reject) => {
-    execFile(YTDLP_BIN, ytDlpArgs(['--dump-json', '--no-warnings', '--no-playlist', url]), {
-      maxBuffer: 10 * 1024 * 1024,
-      timeout: timeoutMs,
-    }, (err, stdout) => {
-      if (err) return reject(err);
-      try {
-        const parsed = JSON.parse(stdout);
-        if (!parsed || typeof parsed !== 'object') throw new Error('Metadata yt-dlp tidak valid.');
-        resolve(parsed);
-      } catch (e) {
-        reject(e);
-      }
-    });
-  });
-}
-
 /**
  * Download to a temp file (yt-dlp post-processing needs a real output file),
  * then stream it as an attachment.
@@ -502,11 +501,8 @@ async function handleYouTube(req, res, q) {
   } catch (e) {
     return sendJson(req, res, e.status || 400, { success: false, error: e.message });
   }
-  let title = 'youtube-media';
-  try {
-    const info = await runYtDlpJson(url);
-    title = safeFilename(info.title, title);
-  } catch {}
+  const ytMeta = await getYouTubeMeta(url);
+  const title = safeFilename(ytMeta.title, 'youtube-media');
 
   if (q.mode === 'audio') {
     const ext = q.format === 'wav' ? 'wav' : 'mp3';
@@ -639,11 +635,7 @@ async function handleInstagram(req, res, q) {
   } catch (e) {
     return sendJson(req, res, e.status || 400, { success: false, error: e.message });
   }
-  let title = 'instagram-media';
-  try {
-    const info = await runYtDlpJson(q.url);
-    title = safeFilename(info.title || info.description, title);
-  } catch {}
+  const title = 'instagram-media';
 
   if (q.mode === 'audio') {
     const ext = q.format === 'wav' ? 'wav' : 'mp3';

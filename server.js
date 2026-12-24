@@ -388,7 +388,7 @@ async function sendAudioViaYtDlp(req, res, target, { ext, bitrate, title }) {
   args.push(target);
   const isYouTube = /youtube\.com|youtu\.be|^ytsearch/i.test(target);
   const attempts = isYouTube
-    ? [null, 'youtube:player_client=default,mweb', 'youtube:player_client=web_safari,web,android_vr']
+    ? [null, 'youtube:player_client=default,mweb', 'youtube:player_client=web_safari,web', null, 'youtube:player_client=default,mweb']
     : [null];
   let fileInfo;
   for (const extra of attempts) {
@@ -525,7 +525,7 @@ async function handleYouTube(req, res, q) {
     '--merge-output-format', 'mp4', url,
   ];
   let fileInfo;
-  for (const extra of [null, 'youtube:player_client=default,mweb', 'youtube:player_client=web_safari,web,android_vr']) {
+  for (const extra of [null, 'youtube:player_client=default,mweb', 'youtube:player_client=web_safari,web', null, 'youtube:player_client=default,mweb']) {
     try {
       fileInfo = await downloadToFile(videoArgs, 'mp4', extra || '');
       break;

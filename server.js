@@ -201,14 +201,15 @@ function fmtDur(sec) {
   return `${m}:${s < 10 ? '0' : ''}${s}`;
 }
 
-function ytDlpArgs(args) {
+function ytDlpArgs(args, extraExtractorArgs = '') {
   const out = [...args];
   if (YTDLP_JS_RUNTIMES) {
     const runtime = YTDLP_JS_RUNTIMES === 'node' ? `node:${process.execPath}` : YTDLP_JS_RUNTIMES;
     out.unshift('--js-runtimes', runtime);
   }
   if (FFMPEG_PATH) out.unshift('--ffmpeg-location', FFMPEG_PATH);
-  if (YTDLP_EXTRACTOR_ARGS) out.unshift('--extractor-args', YTDLP_EXTRACTOR_ARGS);
+  if (extraExtractorArgs) out.unshift('--extractor-args', extraExtractorArgs);
+  else if (YTDLP_EXTRACTOR_ARGS) out.unshift('--extractor-args', YTDLP_EXTRACTOR_ARGS);
   if (YTDLP_PLUGIN_DIRS) out.unshift('--plugin-dirs', YTDLP_PLUGIN_DIRS);
   if (/^\d+$/.test(YTDLP_CONCURRENT_FRAGMENTS) && YTDLP_CONCURRENT_FRAGMENTS !== '1') {
     out.unshift('--concurrent-fragments', YTDLP_CONCURRENT_FRAGMENTS);
@@ -385,12 +386,18 @@ async function sendAudioViaYtDlp(req, res, target, { ext, bitrate, title }) {
   const args = ['--no-playlist', '-x', '--audio-format', ext];
   if (ext === 'mp3') args.push('--audio-quality', `${bitrate}K`);
   args.push(target);
+  const isYouTube = /youtube\.com|youtu\.be|^ytsearch/i.test(target);
+  const attempts = isYouTube
+    ? [null, 'youtube:player_client=default,mweb', 'youtube:player_client=web_safari,web,android_vr']
+    : [null];
   let fileInfo;
-  try {
-    fileInfo = await downloadToFile(args, ext);
-  } catch {
-    return false;
+  for (const extra of attempts) {
+    try {
+      fileInfo = await downloadToFile(args, ext, extra);
+      break;
+    } catch {}
   }
+  if (!fileInfo) return false;
   await streamFileAndCleanup(req, res, fileInfo.file, fileInfo.dir, {
     contentType: MIME[ext] || 'application/octet-stream',
     filename: `${title}.${ext}`,
@@ -398,10 +405,10 @@ async function sendAudioViaYtDlp(req, res, target, { ext, bitrate, title }) {
   return true;
 }
 
-async function downloadToFile(args, ext) {
+async function downloadToFile(args, ext, extractorArgs = '') {
   const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'senux-dl-'));
   const outTpl = path.join(dir, `media.%(ext)s`);
-  const fullArgs = ytDlpArgs([...args, '-o', outTpl]);
+  const fullArgs = ytDlpArgs([...args, '-o', outTpl], extractorArgs);
   await new Promise((resolve, reject) => {
     execFile(YTDLP_BIN, fullArgs, { maxBuffer: 20 * 1024 * 1024, timeout: 5 * 60_000 }, (err, _stdout, stderr) => {
       if (err) {
@@ -512,14 +519,19 @@ async function handleYouTube(req, res, q) {
   }
 
   const height = Math.min(4320, Math.max(144, parseInt(q.resolution, 10) || 1080));
+  const videoArgs = [
+    '--no-playlist', '--retries', '3', '--fragment-retries', '3',
+    '-f', `bestvideo[height<=${height}]+bestaudio/best[height<=${height}]/best`,
+    '--merge-output-format', 'mp4', url,
+  ];
   let fileInfo;
-  try {
-    fileInfo = await downloadToFile([
-      '--no-playlist', '--retries', '3', '--fragment-retries', '3',
-      '-f', `bestvideo[height<=${height}]+bestaudio/best[height<=${height}]/best`,
-      '--merge-output-format', 'mp4', url,
-    ], 'mp4');
-  } catch {
+  for (const extra of [null, 'youtube:player_client=default,mweb', 'youtube:player_client=web_safari,web,android_vr']) {
+    try {
+      fileInfo = await downloadToFile(videoArgs, 'mp4', extra || '');
+      break;
+    } catch {}
+  }
+  if (!fileInfo) {
     return sendJson(req, res, 502, { success: false, error: 'Gagal mengunduh video YouTube.' });
   }
   const ext = fileInfo.ext === 'mp4' ? 'mp4' : 'mp4';
